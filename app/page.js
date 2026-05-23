@@ -162,8 +162,16 @@ export default function Dashboard() {
       setBookings(all);
       const rs = new Set();
       for (const pg of all) {
-        const r = textOf(pg.properties[mapping.room]);
-        if (r && r !== "Untitled" && r.trim()) rs.add(r.trim());
+        const prop = pg.properties[mapping.room];
+        // Handle multi_select rooms - extract individual room names
+        if (prop && prop.type === "multi_select" && prop.multi_select) {
+          prop.multi_select.forEach(s => {
+            if (s.name && s.name.trim()) rs.add(s.name.trim());
+          });
+        } else {
+          const r = textOf(prop);
+          if (r && r !== "Untitled" && r.trim()) rs.add(r.trim());
+        }
       }
       setRooms([...rs].sort());
       setLastUpdated(new Date());
@@ -283,7 +291,20 @@ export default function Dashboard() {
   };
 
   const bookingFor = (room, dateStr) => {
-    return bookings.find(b => textOf(b.properties[mapping.room]).trim() === room && isBooked(b, dateStr));
+    return bookings.find(b => {
+      const prop = b.properties[mapping.room];
+      let roomMatches = false;
+      
+      // Handle multi_select rooms - check if the requested room is in the array
+      if (prop && prop.type === "multi_select" && prop.multi_select) {
+        roomMatches = prop.multi_select.some(s => s.name && s.name.trim() === room);
+      } else {
+        // Handle single select or text field
+        roomMatches = textOf(prop).trim() === room;
+      }
+      
+      return roomMatches && isBooked(b, dateStr);
+    });
   };
 
   if (phase === "loading") {
