@@ -19,7 +19,8 @@ const mappingSchema = z.object({
   checkIn: z.string().min(1, "Check-in date is required"),
   checkOut: z.string().optional(),
   status: z.string().optional(),
-  bookedValues: z.array(z.string()).optional()
+  bookedValues: z.array(z.string()).optional(),
+  pendingAmount: z.string().optional()
 });
 
 const tokenSchema = z.object({
@@ -36,7 +37,7 @@ export default function Dashboard() {
   const [schema, setSchema] = useState(null);
   const [dbTitle, setDbTitle] = useState("SAFE HAVEN HOMESTAY");
   
-  const [mapping, setMapping] = useState({ room: "", checkIn: "", checkOut: "", status: "", bookedValues: [] });
+  const [mapping, setMapping] = useState({ room: "", checkIn: "", checkOut: "", status: "", bookedValues: [], pendingAmount: "" });
   // Get today's date safely in the local timezone formatted as YYYY-MM-DD
   const getTodayLocalStr = () => format(new Date(), "yyyy-MM-dd");
   
@@ -136,8 +137,13 @@ export default function Dashboard() {
       const status = propKeys.find(k => k.toLowerCase() === "confirmation #") || 
                      propKeys.find(k => k.toLowerCase() === "status" || k.toLowerCase().includes("booking")) || 
                      "";
+      const pendingAmount = propKeys.find(k => {
+        const name = k.toLowerCase();
+        return name.includes("pending") || name.includes("balance") || name.includes("outstanding") ||
+          name.includes("amount due") || name.includes("amount left") || name.includes("remaining");
+      }) || propKeys.find(k => k.toLowerCase().includes("amount")) || "";
       
-      setMapping(m => ({ ...m, room, checkIn, checkOut, status, bookedValues: ["Confirmed"] }));
+      setMapping(m => ({ ...m, room, checkIn, checkOut, status, bookedValues: ["Confirmed"], pendingAmount }));
       setPhase("setup");
     } catch (e) {
       setError(e.message);
@@ -222,7 +228,14 @@ export default function Dashboard() {
       case "rich_text": return prop.rich_text?.map(t => t.plain_text).join("") || "";
       case "select": return prop.select?.name || "";
       case "multi_select": return prop.multi_select?.map(s => s.name).join(", ") || "";
-      case "number": return String(prop.number ?? "") || "";
+      case "number": return String(prop.number ?? "");
+      case "formula":
+        if (prop.formula?.type === "number") return String(prop.formula.number ?? "");
+        if (prop.formula?.type === "string") return prop.formula.string || "";
+        return "";
+      case "rollup":
+        if (prop.rollup?.type === "number") return String(prop.rollup.number ?? "");
+        return "";
       case "phone_number": return prop.phone_number || "";
       case "email": return prop.email || "";
       default: return "";
@@ -455,6 +468,23 @@ export default function Dashboard() {
               </Select>
             </div>
 
+            <div className="space-y-2">
+              <Label className="text-sm font-medium flex items-center justify-between">
+                <span>Unpaid balance</span>
+                <span className="text-xs text-muted-foreground font-normal">(optional)</span>
+              </Label>
+              <Select value={mapping.pendingAmount} onValueChange={v => setMapping(m => ({ ...m, pendingAmount: v }))}>
+                <SelectTrigger className="w-full h-11">
+                  <SelectValue placeholder="— not set —">
+                    {mapping.pendingAmount || "— not set —"}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {propEntries.map(([k]) => <SelectItem key={k} value={k}>{k}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+
             {statusVals.length > 0 && (
               <div className="space-y-2 pt-2">
                 <Label>Which values mean "booked"? <span className="text-muted-foreground font-normal">(tap to select)</span></Label>
@@ -507,14 +537,14 @@ export default function Dashboard() {
   }
 
   const renderRoomCard = ({ room, bk, nextBk }, isAvailable) => {
-    let guest = "", dates = "";
+    let guest = "", dates = "", pendingAmount = "";
     if (bk) {
       const ge = Object.entries(bk.properties).find(([k]) => {
         const l = k.toLowerCase();
         return k !== mapping.room && (l.includes("guest") || l.includes("name") || l.includes("customer") || l.includes("client") || l.includes("title"));
       });
       if (ge) guest = textOf(ge[1]);
-      
+      pendingAmount = mapping.pendingAmount ? textOf(bk.properties[mapping.pendingAmount]) : "";
       const ci = dateOf(bk.properties[mapping.checkIn]);
       const co = mapping.checkOut ? dateOf(bk.properties[mapping.checkOut]) : null;
       
@@ -537,15 +567,15 @@ export default function Dashboard() {
 
     return (
       <Card key={room} className="flex flex-col h-full hover:shadow-md transition-shadow duration-200 overflow-hidden">
-        <CardHeader className={`flex flex-row items-center justify-between space-y-0 p-4 border-b ${isAvailable ? 'bg-green-50/50 dark:bg-green-950/20' : 'bg-red-50/50 dark:bg-red-950/20'}`}>
-          <CardTitle className="text-base font-semibold">{room}</CardTitle>
+        <CardHeader className={`flex flex-row items-center justify-between gap-2 space-y-0 p-4 border-b ${isAvailable ? 'bg-green-50/50 dark:bg-green-950/20' : 'bg-red-50/50 dark:bg-red-950/20'}`}>
+          <CardTitle className="min-w-0 truncate text-base font-semibold">{room}</CardTitle>
           {isAvailable ? 
             <Badge variant="outline" className="bg-green-100 text-green-700 border-green-200 dark:bg-green-900/50 dark:text-green-400 dark:border-green-800"><CheckCircle2 className="w-3 h-3 mr-1"/> Available</Badge> : 
             <Badge variant="outline" className="bg-red-100 text-red-700 border-red-200 dark:bg-red-900/50 dark:text-red-400 dark:border-red-800"><XCircle className="w-3 h-3 mr-1"/> Booked</Badge>
           }
         </CardHeader>
         <CardContent className="flex-1 p-4 pt-4 flex flex-col">
-          {(guest || dates) ? (
+          {(guest || dates || pendingAmount) ? (
             <div className="space-y-2 text-sm text-muted-foreground mb-4">
               {guest && (
                 <div className="flex items-center gap-2">
@@ -557,6 +587,12 @@ export default function Dashboard() {
                 <div className="flex items-center gap-2">
                   <CalendarIcon className="h-4 w-4 shrink-0 opacity-70" /> 
                   <span>{dates}</span>
+                </div>
+              )}
+              {pendingAmount !== "" && (
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                  <span className="font-medium">Pending to pay</span>
+                  <span className="break-all text-right font-semibold">{pendingAmount}</span>
                 </div>
               )}
             </div>
@@ -579,32 +615,36 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-screen flex flex-col bg-muted/20">
-      <header className="bg-card border-b px-6 py-4 flex items-center justify-between sticky top-0 z-10">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
-            <Home className="h-5 w-5" />
+      <header className="sticky top-0 z-10 flex flex-col gap-3 border-b bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
+        <div className="min-w-0">
+          <h1 className="flex items-center gap-2 truncate text-lg font-bold tracking-tight sm:text-xl">
+            <Home className="h-5 w-5 shrink-0" />
             {dbTitle}
           </h1>
-          <p className="text-xs text-muted-foreground mt-1">Booking availability dashboard</p>
+          <p className="mt-1 text-xs text-muted-foreground">Booking availability dashboard</p>
         </div>
         
-        <div className="flex items-center gap-4">
-          <div className="hidden sm:flex items-center text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end sm:gap-4">
+          <div className="flex items-center text-xs text-muted-foreground">
             {loading ? (
               <span className="flex items-center"><RefreshCw className="h-3 w-3 mr-2 animate-spin" /> Refreshing...</span>
             ) : (
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-1.5 whitespace-nowrap">
                 <span className="relative flex h-2 w-2">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span>
                 </span>
-                Updated {lastUpdated ? format(lastUpdated, "HH:mm") : "—"} · next in {countdown}s
+                <span className="sm:hidden">Updated {lastUpdated ? format(lastUpdated, "HH:mm") : "—"}</span>
+                <span className="hidden sm:inline">Updated {lastUpdated ? format(lastUpdated, "HH:mm") : "—"} · next in {countdown}s</span>
               </span>
             )}
           </div>
           
+          <Button variant="outline" size="icon" onClick={fetchData} className="sm:hidden" aria-label="Refresh bookings" title="Refresh bookings">
+            <RefreshCw className="h-4 w-4" />
+          </Button>
           <Button variant="outline" size="sm" onClick={fetchData} className="hidden sm:flex">
-            <RefreshCw className="h-4 w-4 mr-2" />
+            <RefreshCw className="mr-2 h-4 w-4" />
             Refresh
           </Button>
           
@@ -621,7 +661,7 @@ export default function Dashboard() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto p-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">
         {error && (
           <Alert variant="destructive" className="mb-6">
             <AlertCircle className="h-4 w-4" />
@@ -630,34 +670,34 @@ export default function Dashboard() {
           </Alert>
         )}
 
-        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-6 bg-card border rounded-lg p-4 md:p-6 mb-8 shadow-sm">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto">
-            <Label className="text-muted-foreground uppercase text-xs tracking-wider font-semibold">Date</Label>
+        <div className="mb-6 flex flex-col gap-4 rounded-lg border bg-card p-4 shadow-sm md:mb-8 md:flex-row md:items-center md:justify-between md:gap-6 md:p-6">
+          <div className="flex w-full items-center gap-3 md:w-auto">
+            <Label className="shrink-0 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Date</Label>
             <Input 
               type="date" 
               value={selectedDate} 
               onChange={e => setSelectedDate(e.target.value)}
-              className="w-full sm:w-[180px] h-10"
+              className="h-10 min-w-0 flex-1 sm:w-[180px] sm:flex-none"
             />
-            <Button variant="secondary" className="h-10 w-full sm:w-auto" onClick={() => setSelectedDate(getTodayLocalStr())}>
+            <Button variant="secondary" className="h-10 shrink-0 px-3 sm:px-4" onClick={() => setSelectedDate(getTodayLocalStr())}>
               Today
             </Button>
           </div>
           
-          <div className="flex items-center justify-center gap-6 sm:gap-10 self-center w-full md:w-auto py-2">
-            <div className="text-center">
+          <div className="flex w-full items-center justify-around self-center border-t pt-3 md:w-auto md:justify-center md:gap-10 md:border-0 md:pt-0">
+            <div className="min-w-0 text-center">
               <div className="text-2xl font-bold text-green-600 dark:text-green-500">{avail.length}</div>
-              <div className="text-xs uppercase tracking-wider text-muted-foreground mt-1">Available</div>
+              <div className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground sm:text-xs">Available</div>
             </div>
-            <div className="w-px h-10 bg-border"></div>
-            <div className="text-center">
+            <div className="h-10 w-px bg-border"></div>
+            <div className="min-w-0 text-center">
               <div className="text-2xl font-bold text-red-600 dark:text-red-500">{booked.length}</div>
-              <div className="text-xs uppercase tracking-wider text-muted-foreground mt-1">Booked</div>
+              <div className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground sm:text-xs">Booked</div>
             </div>
-            <div className="w-px h-10 bg-border"></div>
-            <div className="text-center">
+            <div className="h-10 w-px bg-border"></div>
+            <div className="min-w-0 text-center">
               <div className="text-2xl font-bold text-primary">{rooms.length}</div>
-              <div className="text-xs uppercase tracking-wider text-muted-foreground mt-1">Total</div>
+              <div className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground sm:text-xs">Total</div>
             </div>
           </div>
         </div>
