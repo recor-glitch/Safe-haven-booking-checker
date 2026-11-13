@@ -179,7 +179,7 @@ export default function Dashboard() {
           if (r && r !== "Untitled" && r.trim()) rs.add(r.trim());
         }
       }
-      setRooms([...rs].sort());
+      setRooms([...rs].filter(roomName => roomName.toLowerCase() !== "room 4").sort());
       setLastUpdated(new Date());
       setError("");
       setCountdown(30);
