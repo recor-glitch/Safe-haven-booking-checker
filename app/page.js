@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { getRoomNames, textOf } from "@/lib/notion.mjs";
 
 const mappingSchema = z.object({
   room: z.string().min(1, "Room name is required"),
@@ -155,6 +156,12 @@ export default function Dashboard() {
   const fetchData = async () => {
     setLoading(true);
     try {
+      const db = await nReq("/databases/" + config.dbId);
+      const roomSchema = db.properties?.[mapping.room];
+      if (!roomSchema) {
+        throw new Error("The mapped room property was not found in the Notion database. Check your property mapping.");
+      }
+
       let all = [];
       let cursor = null;
       do {
@@ -165,21 +172,9 @@ export default function Dashboard() {
         cursor = r.has_more ? r.next_cursor : null;
       } while (cursor);
       
+      setSchema(db);
       setBookings(all);
-      const rs = new Set();
-      for (const pg of all) {
-        const prop = pg.properties[mapping.room];
-        // Handle multi_select rooms - extract individual room names
-        if (prop && prop.type === "multi_select" && prop.multi_select) {
-          prop.multi_select.forEach(s => {
-            if (s.name && s.name.trim()) rs.add(s.name.trim());
-          });
-        } else {
-          const r = textOf(prop);
-          if (r && r !== "Untitled" && r.trim()) rs.add(r.trim());
-        }
-      }
-      setRooms([...rs].filter(roomName => !/^room\s+4(?![a-z0-9])/i.test(roomName)).sort());
+      setRooms(getRoomNames(roomSchema, all, mapping.room));
       setLastUpdated(new Date());
       setError("");
       setCountdown(30);
@@ -218,27 +213,6 @@ export default function Dashboard() {
       } else {
         setError("Invalid mapping configuration.");
       }
-    }
-  };
-
-  const textOf = (prop) => {
-    if (!prop) return "";
-    switch (prop.type) {
-      case "title": return prop.title?.map(t => t.plain_text).join("") || "Untitled";
-      case "rich_text": return prop.rich_text?.map(t => t.plain_text).join("") || "";
-      case "select": return prop.select?.name || "";
-      case "multi_select": return prop.multi_select?.map(s => s.name).join(", ") || "";
-      case "number": return String(prop.number ?? "");
-      case "formula":
-        if (prop.formula?.type === "number") return String(prop.formula.number ?? "");
-        if (prop.formula?.type === "string") return prop.formula.string || "";
-        return "";
-      case "rollup":
-        if (prop.rollup?.type === "number") return String(prop.rollup.number ?? "");
-        return "";
-      case "phone_number": return prop.phone_number || "";
-      case "email": return prop.email || "";
-      default: return "";
     }
   };
 
@@ -706,7 +680,7 @@ export default function Dashboard() {
           <div className="text-center py-20 text-muted-foreground">
             <CalendarIcon className="h-12 w-12 mx-auto mb-4 opacity-20" />
             <h3 className="text-lg font-medium text-foreground mb-1">No rooms found</h3>
-            <p>Make sure the "Room / unit name" property is mapped correctly and your database has entries.</p>
+            <p>Make sure the "Room / unit name" property is mapped correctly and has options or entries in your database.</p>
           </div>
         )}
 
