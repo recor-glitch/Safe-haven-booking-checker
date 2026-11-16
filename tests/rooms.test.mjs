@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getRoomNames } from "../lib/notion.mjs";
+import { getPropertyRooms, getRoomNames } from "../lib/notion.mjs";
 
 test("includes unbooked form options while excluding Room 4", () => {
   const options = Array.from({ length: 10 }, (_, index) => ({ name: `Room ${index + 1}` }));
@@ -38,4 +38,15 @@ test("reflects options added to a refreshed schema without requiring bookings", 
 
   schema.multi_select.options.push({ name: "Room 2" });
   assert.deepEqual(getRoomNames(schema, [], "Room"), ["Room 1", "Room 2"]);
+});
+
+test("groups rooms by property without changing the existing Room 4 exclusion", () => {
+  const schema = {
+    type: "select",
+    select: { options: ["Room 1", "room 2 - Suite", "Room 3", "Room 4", "Room 4 - Suite", "Room 5", "Room 10", "Room 40", "Cabin"].map(name => ({ name })) }
+  };
+  const rooms = getRoomNames(schema, [], "Room");
+
+  assert.deepEqual(getPropertyRooms(rooms, "lachit-nagar"), ["Room 1", "Room 3", "room 2 - Suite"]);
+  assert.deepEqual(getPropertyRooms(rooms, "chandmari"), ["Cabin", "Room 10", "Room 40", "Room 5"]);
 });

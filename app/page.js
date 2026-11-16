@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import { format, addDays } from "date-fns";
 import { LogOut, Home, RefreshCw, Settings, AlertCircle, Calendar as CalendarIcon, CheckCircle2, XCircle, User, ArrowRight } from "lucide-react";
@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getRoomNames, textOf } from "@/lib/notion.mjs";
+import { getPropertyRooms, getRoomNames, textOf } from "@/lib/notion.mjs";
 
 const mappingSchema = z.object({
   room: z.string().min(1, "Room name is required"),
@@ -43,13 +43,16 @@ export default function Dashboard() {
   const getTodayLocalStr = () => format(new Date(), "yyyy-MM-dd");
   
   const [selectedDate, setSelectedDate] = useState(() => getTodayLocalStr());
+  const [selectedProperty, setSelectedProperty] = useState("lachit-nagar");
   
   const [bookings, setBookings] = useState([]);
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState(null);
   const [countdown, setCountdown] = useState(30);
+  const requestId = useRef(0);
 
   const nReq = async (path, body = null) => {
     const url = "/api" + path;
@@ -154,34 +157,41 @@ export default function Dashboard() {
   };
 
   const fetchData = async () => {
+    const currentRequest = ++requestId.current;
     setLoading(true);
     try {
-      const db = await nReq("/databases/" + config.dbId);
+      const [db, firstPage] = await Promise.all([
+        nReq("/databases/" + config.dbId),
+        nReq("/databases/" + config.dbId + "/query", { page_size: 100 })
+      ]);
       const roomSchema = db.properties?.[mapping.room];
       if (!roomSchema) {
         throw new Error("The mapped room property was not found in the Notion database. Check your property mapping.");
       }
 
-      let all = [];
-      let cursor = null;
-      do {
+      let all = firstPage.results;
+      let cursor = firstPage.has_more ? firstPage.next_cursor : null;
+      while (cursor) {
         const body = { page_size: 100 };
-        if (cursor) body.start_cursor = cursor;
+        body.start_cursor = cursor;
         const r = await nReq("/databases/" + config.dbId + "/query", body);
         all = all.concat(r.results);
         cursor = r.has_more ? r.next_cursor : null;
-      } while (cursor);
+      }
       
+      if (currentRequest !== requestId.current) return;
       setSchema(db);
       setBookings(all);
       setRooms(getRoomNames(roomSchema, all, mapping.room));
+      setHasLoaded(true);
       setLastUpdated(new Date());
       setError("");
       setCountdown(30);
     } catch (e) {
-      setError(e.message);
+      if (currentRequest === requestId.current) setError(e.message);
+    } finally {
+      if (currentRequest === requestId.current) setLoading(false);
     }
-    setLoading(false);
   };
 
   useEffect(() => {
@@ -198,6 +208,7 @@ export default function Dashboard() {
     return () => {
       clearInterval(refreshTimer);
       clearInterval(cdTimer);
+      requestId.current++;
     };
   }, [phase]);
 
@@ -205,6 +216,7 @@ export default function Dashboard() {
     try {
       mappingSchema.parse(mapping);
       setError("");
+      setHasLoaded(false);
       setPhase("dashboard");
       setCountdown(30);
     } catch (err) {
@@ -502,8 +514,9 @@ export default function Dashboard() {
 
   const avail = [];
   const booked = [];
+  const propertyRooms = hasLoaded ? getPropertyRooms(rooms, selectedProperty) : [];
   
-  for (const room of rooms) {
+  for (const room of propertyRooms) {
     const bk = bookingFor(room, selectedDate);
     const nextBk = bookingFor(room, nextD);
     if (bk) booked.push({ room, bk, nextBk });
@@ -570,6 +583,8 @@ export default function Dashboard() {
                 </div>
               )}
             </div>
+          ) : !hasLoaded ? (
+            <span>{error ? "Update failed" : "Waiting for first update"}</span>
           ) : (
             <div className="text-sm text-muted-foreground/60 italic mb-4">No guest info</div>
           )}
@@ -644,10 +659,36 @@ export default function Dashboard() {
           </Alert>
         )}
 
+        <fieldset className="mb-6">
+          <legend className="mb-3 text-sm font-semibold">Choose a property</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {[
+              { value: "lachit-nagar", name: "3BHK", location: "Lachit Nagar", description: "Rooms 1, 2 and 3" },
+              { value: "chandmari", name: "6BHK", location: "Chandmari", description: "All other rooms" }
+            ].map(property => (
+              <label key={property.value} className={`flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 ${selectedProperty === property.value ? "border-primary bg-primary/5 shadow-sm" : "bg-card hover:bg-muted/50"}`}>
+                <input
+                  type="radio"
+                  name="property"
+                  value={property.value}
+                  checked={selectedProperty === property.value}
+                  onChange={() => setSelectedProperty(property.value)}
+                  className="h-4 w-4 shrink-0 accent-primary"
+                />
+                <span className="min-w-0">
+                  <span className="block font-semibold">{property.name} <span className="font-normal text-muted-foreground">({property.location})</span></span>
+                  <span className="mt-1 block text-xs text-muted-foreground">{property.description}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
         <div className="mb-6 flex flex-col gap-4 rounded-lg border bg-card p-4 shadow-sm md:mb-8 md:flex-row md:items-center md:justify-between md:gap-6 md:p-6">
           <div className="flex w-full items-center gap-3 md:w-auto">
-            <Label className="shrink-0 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Date</Label>
+            <Label htmlFor="availability-date" className="shrink-0 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Date</Label>
             <Input 
+              id="availability-date"
               type="date" 
               value={selectedDate} 
               onChange={e => setSelectedDate(e.target.value)}
@@ -660,27 +701,34 @@ export default function Dashboard() {
           
           <div className="flex w-full items-center justify-around self-center border-t pt-3 md:w-auto md:justify-center md:gap-10 md:border-0 md:pt-0">
             <div className="min-w-0 text-center">
-              <div className="text-2xl font-bold text-green-600 dark:text-green-500">{avail.length}</div>
+              <div className="text-2xl font-bold text-green-600 dark:text-green-500">{hasLoaded ? avail.length : "—"}</div>
               <div className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground sm:text-xs">Available</div>
             </div>
             <div className="h-10 w-px bg-border"></div>
             <div className="min-w-0 text-center">
-              <div className="text-2xl font-bold text-red-600 dark:text-red-500">{booked.length}</div>
+              <div className="text-2xl font-bold text-red-600 dark:text-red-500">{hasLoaded ? booked.length : "—"}</div>
               <div className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground sm:text-xs">Booked</div>
             </div>
             <div className="h-10 w-px bg-border"></div>
             <div className="min-w-0 text-center">
-              <div className="text-2xl font-bold text-primary">{rooms.length}</div>
+              <div className="text-2xl font-bold text-primary">{hasLoaded ? propertyRooms.length : "—"}</div>
               <div className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground sm:text-xs">Total</div>
             </div>
           </div>
         </div>
 
-        {rooms.length === 0 && !loading && (
+        {!hasLoaded && loading && (
+          <div role="status" className="flex items-center justify-center gap-2 py-20 text-muted-foreground">
+            <RefreshCw className="h-5 w-5 animate-spin" />
+            Loading room availability...
+          </div>
+        )}
+
+        {hasLoaded && propertyRooms.length === 0 && (
           <div className="text-center py-20 text-muted-foreground">
             <CalendarIcon className="h-12 w-12 mx-auto mb-4 opacity-20" />
-            <h3 className="text-lg font-medium text-foreground mb-1">No rooms found</h3>
-            <p>Make sure the "Room / unit name" property is mapped correctly and has options or entries in your database.</p>
+            <h3 className="text-lg font-medium text-foreground mb-1">No rooms found for this property</h3>
+            <p>Check the room options or entries in your Notion database and the room property mapping.</p>
           </div>
         )}
 
