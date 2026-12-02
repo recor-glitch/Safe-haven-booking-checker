@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getPropertyRooms, getRoomNames, textOf } from "@/lib/notion.mjs";
+import { getPendingPaymentLabel, getPropertyRooms, getRoomNames, textOf } from "@/lib/notion.mjs";
 
 const mappingSchema = z.object({
   room: z.string().min(1, "Room name is required"),
@@ -21,7 +21,8 @@ const mappingSchema = z.object({
   checkOut: z.string().optional(),
   status: z.string().optional(),
   bookedValues: z.array(z.string()).optional(),
-  pendingAmount: z.string().optional()
+  pendingAmount: z.string().optional(),
+  bookingSource: z.string().optional()
 });
 
 const tokenSchema = z.object({
@@ -38,7 +39,7 @@ export default function Dashboard() {
   const [schema, setSchema] = useState(null);
   const [dbTitle, setDbTitle] = useState("SAFE HAVEN HOMESTAY");
   
-  const [mapping, setMapping] = useState({ room: "", checkIn: "", checkOut: "", status: "", bookedValues: [], pendingAmount: "" });
+  const [mapping, setMapping] = useState({ room: "", checkIn: "", checkOut: "", status: "", bookedValues: [], pendingAmount: "", bookingSource: "" });
   // Get today's date safely in the local timezone formatted as YYYY-MM-DD
   const getTodayLocalStr = () => format(new Date(), "yyyy-MM-dd");
   
@@ -146,8 +147,13 @@ export default function Dashboard() {
         return name.includes("pending") || name.includes("balance") || name.includes("outstanding") ||
           name.includes("amount due") || name.includes("amount left") || name.includes("remaining");
       }) || propKeys.find(k => k.toLowerCase().includes("amount")) || "";
+      const bookingSource = propKeys.find(k => {
+        const name = k.toLowerCase();
+        return name.includes("booking source") || name.includes("booking channel") || name.includes("platform") ||
+          name === "source" || name === "channel";
+      }) || "";
       
-      setMapping(m => ({ ...m, room, checkIn, checkOut, status, bookedValues: ["Confirmed"], pendingAmount }));
+      setMapping(m => ({ ...m, room, checkIn, checkOut, status, bookedValues: ["Confirmed"], pendingAmount, bookingSource }));
       setPhase("setup");
     } catch (e) {
       setError(e.message);
@@ -471,6 +477,23 @@ export default function Dashboard() {
               </Select>
             </div>
 
+            <div className="space-y-2">
+              <Label className="text-sm font-medium flex items-center justify-between">
+                <span>Booking source</span>
+                <span className="text-xs text-muted-foreground font-normal">(optional)</span>
+              </Label>
+              <Select value={mapping.bookingSource} onValueChange={v => setMapping(m => ({ ...m, bookingSource: v }))}>
+                <SelectTrigger className="w-full h-11">
+                  <SelectValue placeholder="— not set —">
+                    {mapping.bookingSource || "— not set —"}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {propEntries.map(([k]) => <SelectItem key={k} value={k}>{k}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+
             {statusVals.length > 0 && (
               <div className="space-y-2 pt-2">
                 <Label>Which values mean "booked"? <span className="text-muted-foreground font-normal">(tap to select)</span></Label>
@@ -531,7 +554,9 @@ export default function Dashboard() {
         return k !== mapping.room && (l.includes("guest") || l.includes("name") || l.includes("customer") || l.includes("client") || l.includes("title"));
       });
       if (ge) guest = textOf(ge[1]);
-      pendingAmount = mapping.pendingAmount ? textOf(bk.properties[mapping.pendingAmount]) : "";
+      const amount = mapping.pendingAmount ? textOf(bk.properties[mapping.pendingAmount]) : "";
+      const bookingSource = mapping.bookingSource ? textOf(bk.properties[mapping.bookingSource]) : "";
+      pendingAmount = getPendingPaymentLabel(amount, bookingSource);
       const ci = dateOf(bk.properties[mapping.checkIn]);
       const co = mapping.checkOut ? dateOf(bk.properties[mapping.checkOut]) : null;
       

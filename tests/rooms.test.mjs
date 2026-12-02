@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getPropertyRooms, getRoomNames } from "../lib/notion.mjs";
+import { getPendingPaymentLabel, getPropertyRooms, getRoomNames } from "../lib/notion.mjs";
+
+test("shows Airbnb as the pending payment label for Airbnb bookings", () => {
+  assert.equal(getPendingPaymentLabel("$125", "Airbnb"), "Airbnb");
+});
+
+test("keeps the unpaid balance for bookings from other sources", () => {
+  assert.equal(getPendingPaymentLabel("$125", "Direct"), "$125");
+});
 
 test("includes unbooked form options while excluding Room 4", () => {
   const options = Array.from({ length: 10 }, (_, index) => ({ name: `Room ${index + 1}` }));
