@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getPendingPaymentLabel, getPropertyRooms, getRoomNames, textOf } from "@/lib/notion.mjs";
+import { getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames, textOf } from "@/lib/notion.mjs";
 
 const mappingSchema = z.object({
   room: z.string().min(1, "Room name is required"),
@@ -147,11 +147,7 @@ export default function Dashboard() {
         return name.includes("pending") || name.includes("balance") || name.includes("outstanding") ||
           name.includes("amount due") || name.includes("amount left") || name.includes("remaining");
       }) || propKeys.find(k => k.toLowerCase().includes("amount")) || "";
-      const bookingSource = propKeys.find(k => {
-        const name = k.toLowerCase();
-        return name.includes("booking source") || name.includes("booking channel") || name.includes("platform") ||
-          name === "source" || name === "channel";
-      }) || "";
+      const bookingSource = getBookingSourceProperty(propKeys);
       
       setMapping(m => ({ ...m, room, checkIn, checkOut, status, bookedValues: ["Confirmed"], pendingAmount, bookingSource }));
       setPhase("setup");
@@ -555,7 +551,7 @@ export default function Dashboard() {
       });
       if (ge) guest = textOf(ge[1]);
       const amount = mapping.pendingAmount ? textOf(bk.properties[mapping.pendingAmount]) : "";
-      const bookingSource = mapping.bookingSource ? textOf(bk.properties[mapping.bookingSource]) : "";
+      const bookingSource = getBookingSource(bk.properties, mapping.bookingSource);
       pendingAmount = getPendingPaymentLabel(amount, bookingSource);
       const ci = dateOf(bk.properties[mapping.checkIn]);
       const co = mapping.checkOut ? dateOf(bk.properties[mapping.checkOut]) : null;
@@ -604,7 +600,13 @@ export default function Dashboard() {
               {pendingAmount !== "" && (
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
                   <span className="font-medium">Pending to pay</span>
-                  <span className="break-all text-right font-semibold">{pendingAmount}</span>
+                  {pendingAmount === "Airbnb" ? (
+                    <Badge variant="outline" className="border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200">
+                      Airbnb
+                    </Badge>
+                  ) : (
+                    <span className="break-all text-right font-semibold">{pendingAmount}</span>
+                  )}
                 </div>
               )}
             </div>

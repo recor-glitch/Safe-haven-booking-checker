@@ -1,6 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getPendingPaymentLabel, getPropertyRooms, getRoomNames } from "../lib/notion.mjs";
+import { getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames } from "../lib/notion.mjs";
+
+test("auto-detects booking-source property names including booked-via fields", () => {
+  assert.equal(getBookingSourceProperty(["Guest", "Booked Via", "Pending"]), "Booked Via");
+});
+
+test("finds Airbnb when the source property is mapped or clearly named", () => {
+  const properties = {
+    Channel: { type: "select", select: { name: "Airbnb" } },
+    "Booking platform": { type: "rich_text", rich_text: [{ plain_text: "Direct" }] }
+  };
+
+  assert.equal(getBookingSource(properties, "Channel"), "Airbnb");
+  assert.equal(getBookingSource(properties), "Airbnb");
+});
+
+test("recognizes an Airbnb source value when its field has an uncommon name", () => {
+  const properties = {
+    Guest: { type: "rich_text", rich_text: [{ plain_text: "Airbnb" }] },
+    OTA: { type: "select", select: { name: "Airbnb" } }
+  };
+
+  assert.equal(getBookingSource(properties), "Airbnb");
+  assert.equal(getBookingSource({ Guest: properties.Guest }), "");
+});
 
 test("shows Airbnb as the pending payment label for Airbnb bookings", () => {
   assert.equal(getPendingPaymentLabel("$125", "Airbnb"), "Airbnb");
