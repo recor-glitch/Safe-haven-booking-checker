@@ -19,11 +19,35 @@ test("finds Airbnb when the source property is mapped or clearly named", () => {
 test("recognizes an Airbnb source value when its field has an uncommon name", () => {
   const properties = {
     Guest: { type: "rich_text", rich_text: [{ plain_text: "Airbnb" }] },
-    OTA: { type: "select", select: { name: "Airbnb" } }
+    "Booked through": { type: "rich_text", rich_text: [{ plain_text: "Airbnb reservation" }] }
+  };
+
+  assert.equal(getBookingSource(properties), "Airbnb reservation");
+  assert.equal(getBookingSource({ Guest: properties.Guest }), "");
+});
+
+test("reads Airbnb from a Notion status property", () => {
+  const properties = {
+    "Booking source": { type: "status", status: { name: "Airbnb" } }
   };
 
   assert.equal(getBookingSource(properties), "Airbnb");
-  assert.equal(getBookingSource({ Guest: properties.Guest }), "");
+});
+
+test("reads Airbnb from URL and rollup source properties", () => {
+  const properties = {
+    "Source URL": { type: "url", url: "https://airbnb.com/rooms/123" },
+    "Booking platform": {
+      type: "rollup",
+      rollup: {
+        type: "array",
+        array: [{ type: "select", select: { name: "Airbnb" } }]
+      }
+    }
+  };
+
+  assert.equal(getBookingSource(properties, "Source URL"), "https://airbnb.com/rooms/123");
+  assert.equal(getBookingSource(properties, "Booking platform"), "Airbnb");
 });
 
 test("shows Airbnb as the pending payment label for Airbnb bookings", () => {
