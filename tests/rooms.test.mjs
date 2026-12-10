@@ -1,6 +1,59 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames, isAirbnbSource } from "../lib/notion.mjs";
+import { getBookingQueryOptions, getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames, isAirbnbSource } from "../lib/notion.mjs";
+
+test("builds an overlap query with only the mapped booking properties", () => {
+  const properties = {
+    Room: { id: "room-id", type: "select" },
+    "Check-in": { id: "check-in-id", type: "date" },
+    "Check-out": { id: "check-out-id", type: "date" },
+    Status: { id: "status-id", type: "select" },
+    "Guest name": { id: "guest-id", type: "rich_text" },
+    Unused: { id: "unused-id", type: "rich_text" }
+  };
+  const mapping = {
+    room: "Room",
+    checkIn: "Check-in",
+    checkOut: "Check-out",
+    status: "Status",
+    pendingAmount: "",
+    bookingSource: "Status"
+  };
+
+  assert.deepEqual(
+    getBookingQueryOptions(properties, mapping, "2026-12-10", "2026-12-11"),
+    {
+      page_size: 100,
+      filterProperties: ["room-id", "check-in-id", "check-out-id", "status-id", "guest-id"],
+      filter: {
+        and: [
+          { property: "Check-in", date: { on_or_before: "2026-12-11" } },
+          { property: "Check-out", date: { after: "2026-12-10" } }
+        ]
+      }
+    }
+  );
+});
+
+test("does not apply an overlap filter without a distinct check-out date", () => {
+  const properties = {
+    Room: { id: "room-id", type: "rich_text" },
+    "Check-in": { id: "check-in-id", type: "date" },
+    "Guest name": { id: "guest-id", type: "rich_text" }
+  };
+
+  const query = getBookingQueryOptions(properties, {
+    room: "Room",
+    checkIn: "Check-in",
+    checkOut: "",
+    status: "",
+    pendingAmount: "",
+    bookingSource: "Source"
+  }, "2026-12-10", "2026-12-11");
+
+  assert.equal(query.filter, undefined);
+  assert.deepEqual(query.filterProperties, ["room-id", "check-in-id", "guest-id"]);
+});
 
 test("auto-detects booking-source property names including booked-via fields", () => {
   assert.equal(getBookingSourceProperty(["Guest", "Booked Via", "Pending"]), "Booked Via");

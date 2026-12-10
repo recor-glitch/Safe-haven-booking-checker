@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames, textOf } from "@/lib/notion.mjs";
+import { getBookingQueryOptions, getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames, textOf } from "@/lib/notion.mjs";
 
 const mappingSchema = z.object({
   room: z.string().min(1, "Room name is required"),
@@ -54,8 +54,10 @@ export default function Dashboard() {
   const [lastUpdated, setLastUpdated] = useState(null);
   const [countdown, setCountdown] = useState(30);
   const requestId = useRef(0);
+  const activeRequest = useRef(null);
+  const roomNamesCache = useRef(new Map());
 
-  const nReq = async (path, body = null) => {
+  const nReq = async (path, body = null, signal) => {
     const url = "/api" + path;
     const headers = {
       "Notion-Version": "2022-06-28",
@@ -69,6 +71,7 @@ export default function Dashboard() {
       url,
       headers,
       data: body,
+      signal,
       validateStatus: () => true
     });
     if (res.status >= 400) {
@@ -158,61 +161,103 @@ export default function Dashboard() {
     setLoading(false);
   };
 
-  const fetchData = async () => {
+  const fetchData = async (refreshRoomNames = false) => {
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
     const currentRequest = ++requestId.current;
     setLoading(true);
     try {
-      const [db, firstPage] = await Promise.all([
-        nReq("/databases/" + config.dbId),
-        nReq("/databases/" + config.dbId + "/query", { page_size: 100 })
-      ]);
-      const roomSchema = db.properties?.[mapping.room];
+      let activeSchema = schema;
+      if (refreshRoomNames) {
+        activeSchema = await nReq("/databases/" + config.dbId, null, controller.signal);
+        if (currentRequest !== requestId.current) return;
+        setSchema(activeSchema);
+        setDbTitle(activeSchema.title?.[0]?.plain_text || "SAFE HAVEN HOMESTAY");
+      }
+
+      const roomSchema = activeSchema?.properties?.[mapping.room];
       if (!roomSchema) {
         throw new Error("The mapped room property was not found in the Notion database. Check your property mapping.");
       }
 
-      let all = firstPage.results;
-      let cursor = firstPage.has_more ? firstPage.next_cursor : null;
-      while (cursor) {
-        const body = { page_size: 100 };
-        body.start_cursor = cursor;
-        const r = await nReq("/databases/" + config.dbId + "/query", body);
-        all = all.concat(r.results);
-        cursor = r.has_more ? r.next_cursor : null;
-      }
+      const nextDate = format(addDays(new Date(`${selectedDate}T00:00:00`), 1), "yyyy-MM-dd");
+      const queryOptions = getBookingQueryOptions(activeSchema.properties, mapping, selectedDate, nextDate);
+      const queryPages = async (filter, propertyIds) => {
+        const searchParams = new URLSearchParams();
+        propertyIds.forEach(id => searchParams.append("filter_properties", id));
+        const queryString = searchParams.toString();
+        const queryPath = `/databases/${config.dbId}/query${queryString ? `?${queryString}` : ""}`;
+        const results = [];
+        let body = { page_size: 100 };
+        if (filter) body.filter = filter;
+
+        while (true) {
+          const response = await nReq(queryPath, body, controller.signal);
+          results.push(...response.results);
+          if (!response.has_more) break;
+          if (!response.next_cursor) {
+            throw new Error("Notion indicated more results but did not return a pagination cursor.");
+          }
+          body = { ...body, start_cursor: response.next_cursor };
+        }
+        return results;
+      };
+
+      const roomCacheKey = `${config.dbId}:${mapping.room}`;
+      const roomSchemaHasOptions = roomSchema.type === "select" || roomSchema.type === "multi_select";
+      const cachedRoomNames = roomNamesCache.current.get(roomCacheKey);
+      const needsRoomScan = !roomSchemaHasOptions && (!cachedRoomNames || refreshRoomNames);
+      const [all, scannedRoomPages] = await Promise.all([
+        queryPages(queryOptions.filter, queryOptions.filterProperties),
+        needsRoomScan
+          ? queryPages(null, roomSchema.id ? [roomSchema.id] : [])
+          : Promise.resolve(null)
+      ]);
       
       if (currentRequest !== requestId.current) return;
-      setSchema(db);
       setBookings(all);
-      setRooms(getRoomNames(roomSchema, all, mapping.room));
+      const discoveredRooms = scannedRoomPages
+        ? getRoomNames(roomSchema, scannedRoomPages, mapping.room)
+        : cachedRoomNames || [];
+      const nextRooms = getRoomNames(roomSchema, [...discoveredRooms, ...all], mapping.room);
+      setRooms(nextRooms);
+      if (!roomSchemaHasOptions) roomNamesCache.current.set(roomCacheKey, nextRooms);
       setHasLoaded(true);
       setLastUpdated(new Date());
       setError("");
       setCountdown(30);
     } catch (e) {
-      if (currentRequest === requestId.current) setError(e.message);
+      if (currentRequest === requestId.current && !controller.signal.aborted) setError(e.message);
     } finally {
-      if (currentRequest === requestId.current) setLoading(false);
+      if (currentRequest === requestId.current) {
+        activeRequest.current = null;
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     let refreshTimer, cdTimer;
+    let active = true;
     if (phase === "dashboard") {
-      fetchData();
-      refreshTimer = setInterval(() => {
-        fetchData();
-      }, 30000);
+      const refresh = async () => {
+        await fetchData();
+        if (active) refreshTimer = setTimeout(refresh, 30000);
+      };
+      refresh();
       cdTimer = setInterval(() => {
         setCountdown(c => (c <= 1 ? 30 : c - 1));
       }, 1000);
     }
     return () => {
-      clearInterval(refreshTimer);
+      active = false;
+      clearTimeout(refreshTimer);
       clearInterval(cdTimer);
+      activeRequest.current?.abort();
       requestId.current++;
     };
-  }, [phase]);
+  }, [phase, selectedDate]);
 
   const launchDashboard = () => {
     try {
@@ -551,7 +596,7 @@ export default function Dashboard() {
       });
       if (ge) guest = textOf(ge[1]);
       const amount = mapping.pendingAmount ? textOf(bk.properties[mapping.pendingAmount]) : "";
-      bookingSource = getBookingSource(bk.properties, "refered");
+      bookingSource = getBookingSource(bk.properties, mapping.bookingSource);
       pendingAmount = getPendingPaymentLabel(amount, bookingSource);
       const ci = dateOf(bk.properties[mapping.checkIn]);
       const co = mapping.checkOut ? dateOf(bk.properties[mapping.checkOut]) : null;
@@ -658,10 +703,10 @@ export default function Dashboard() {
             )}
           </div>
           
-          <Button variant="outline" size="icon" onClick={fetchData} className="sm:hidden" aria-label="Refresh bookings" title="Refresh bookings">
+          <Button variant="outline" size="icon" onClick={() => fetchData(true)} className="sm:hidden" aria-label="Refresh bookings" title="Refresh bookings">
             <RefreshCw className="h-4 w-4" />
           </Button>
-          <Button variant="outline" size="sm" onClick={fetchData} className="hidden sm:flex">
+          <Button variant="outline" size="sm" onClick={() => fetchData(true)} className="hidden sm:flex">
             <RefreshCw className="mr-2 h-4 w-4" />
             Refresh
           </Button>
