@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames, textOf } from "@/lib/notion.mjs";
+import { getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames, isAirbnbSource, textOf } from "@/lib/notion.mjs";
 
 const mappingSchema = z.object({
   room: z.string().min(1, "Room name is required"),
@@ -582,7 +582,7 @@ export default function Dashboard() {
               <Badge variant="outline" className="bg-green-100 text-green-700 border-green-200 dark:bg-green-900/50 dark:text-green-400 dark:border-green-800"><CheckCircle2 className="w-3 h-3 mr-1"/> Available</Badge> :
               <Badge variant="outline" className="bg-red-100 text-red-700 border-red-200 dark:bg-red-900/50 dark:text-red-400 dark:border-red-800"><XCircle className="w-3 h-3 mr-1"/> Booked</Badge>
             }
-            {bookingSource.toLowerCase().includes("airbnb") && (
+            {isAirbnbSource(bookingSource) && (
               <Badge
                 variant="outline"
                 aria-label="Booking source: Airbnb"

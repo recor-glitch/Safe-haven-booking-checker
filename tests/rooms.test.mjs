@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames } from "../lib/notion.mjs";
+import { getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames, isAirbnbSource } from "../lib/notion.mjs";
 
 test("auto-detects booking-source property names including booked-via fields", () => {
   assert.equal(getBookingSourceProperty(["Guest", "Booked Via", "Pending"]), "Booked Via");
@@ -43,6 +43,17 @@ test("reads Airbnb from a Notion status property", () => {
   };
 
   assert.equal(getBookingSource(properties), "Airbnb");
+});
+
+test("recognizes the Air b&b option used by the Refered select", () => {
+  const properties = {
+    Refered: { type: "select", select: { name: "Air b&b" } }
+  };
+  const source = getBookingSource(properties, "refered");
+
+  assert.equal(source, "Air b&b");
+  assert.equal(isAirbnbSource(source), true);
+  assert.equal(getPendingPaymentLabel("$125", source), "Airbnb");
 });
 
 test("reads Airbnb from URL and rollup source properties", () => {
