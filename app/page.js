@@ -543,7 +543,7 @@ export default function Dashboard() {
   }
 
   const renderRoomCard = ({ room, bk, nextBk }, isAvailable) => {
-    let guest = "", dates = "", pendingAmount = "";
+    let guest = "", dates = "", pendingAmount = "", bookingSource = "";
     if (bk) {
       const ge = Object.entries(bk.properties).find(([k]) => {
         const l = k.toLowerCase();
@@ -551,7 +551,7 @@ export default function Dashboard() {
       });
       if (ge) guest = textOf(ge[1]);
       const amount = mapping.pendingAmount ? textOf(bk.properties[mapping.pendingAmount]) : "";
-      const bookingSource = getBookingSource(bk.properties, mapping.bookingSource);
+      bookingSource = getBookingSource(bk.properties, mapping.bookingSource);
       pendingAmount = getPendingPaymentLabel(amount, bookingSource);
       const ci = dateOf(bk.properties[mapping.checkIn]);
       const co = mapping.checkOut ? dateOf(bk.properties[mapping.checkOut]) : null;
@@ -577,10 +577,21 @@ export default function Dashboard() {
       <Card key={room} className="flex flex-col h-full hover:shadow-md transition-shadow duration-200 overflow-hidden">
         <CardHeader className={`flex flex-row items-center justify-between gap-2 space-y-0 p-4 border-b ${isAvailable ? 'bg-green-50/50 dark:bg-green-950/20' : 'bg-red-50/50 dark:bg-red-950/20'}`}>
           <CardTitle className="min-w-0 truncate text-base font-semibold">{room}</CardTitle>
-          {isAvailable ? 
-            <Badge variant="outline" className="bg-green-100 text-green-700 border-green-200 dark:bg-green-900/50 dark:text-green-400 dark:border-green-800"><CheckCircle2 className="w-3 h-3 mr-1"/> Available</Badge> : 
-            <Badge variant="outline" className="bg-red-100 text-red-700 border-red-200 dark:bg-red-900/50 dark:text-red-400 dark:border-red-800"><XCircle className="w-3 h-3 mr-1"/> Booked</Badge>
-          }
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            {isAvailable ?
+              <Badge variant="outline" className="bg-green-100 text-green-700 border-green-200 dark:bg-green-900/50 dark:text-green-400 dark:border-green-800"><CheckCircle2 className="w-3 h-3 mr-1"/> Available</Badge> :
+              <Badge variant="outline" className="bg-red-100 text-red-700 border-red-200 dark:bg-red-900/50 dark:text-red-400 dark:border-red-800"><XCircle className="w-3 h-3 mr-1"/> Booked</Badge>
+            }
+            {bookingSource.toLowerCase().includes("airbnb") && (
+              <Badge
+                variant="outline"
+                aria-label="Booking source: Airbnb"
+                className="border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200"
+              >
+                Airbnb
+              </Badge>
+            )}
+          </div>
         </CardHeader>
         <CardContent className="flex-1 p-4 pt-4 flex flex-col">
           {(guest || dates || pendingAmount) ? (
