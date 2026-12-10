@@ -551,7 +551,7 @@ export default function Dashboard() {
       });
       if (ge) guest = textOf(ge[1]);
       const amount = mapping.pendingAmount ? textOf(bk.properties[mapping.pendingAmount]) : "";
-      bookingSource = getBookingSource(bk.properties, mapping.bookingSource);
+      bookingSource = getBookingSource(bk.properties, "refered");
       pendingAmount = getPendingPaymentLabel(amount, bookingSource);
       const ci = dateOf(bk.properties[mapping.checkIn]);
       const co = mapping.checkOut ? dateOf(bk.properties[mapping.checkOut]) : null;

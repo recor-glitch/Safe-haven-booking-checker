@@ -13,6 +13,7 @@ test("prioritizes a referred source property over a generic booking-type field",
   };
 
   assert.equal(getBookingSourceProperty(Object.keys(properties)), "refered");
+  assert.equal(getBookingSource(properties, "refered"), "Airbnb");
   assert.equal(getBookingSource(properties, "Booking type"), "Airbnb");
 });
 
