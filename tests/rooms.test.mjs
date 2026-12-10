@@ -6,6 +6,16 @@ test("auto-detects booking-source property names including booked-via fields", (
   assert.equal(getBookingSourceProperty(["Guest", "Booked Via", "Pending"]), "Booked Via");
 });
 
+test("prioritizes a referred source property over a generic booking-type field", () => {
+  const properties = {
+    "Booking type": { type: "select", select: { name: "Confirmed" } },
+    refered: { type: "select", select: { name: "Airbnb" } }
+  };
+
+  assert.equal(getBookingSourceProperty(Object.keys(properties)), "refered");
+  assert.equal(getBookingSource(properties, "Booking type"), "Airbnb");
+});
+
 test("finds Airbnb when the source property is mapped or clearly named", () => {
   const properties = {
     Channel: { type: "select", select: { name: "Airbnb" } },
