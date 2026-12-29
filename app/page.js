@@ -69,14 +69,14 @@ export default function Dashboard() {
   const activeRequest = useRef(null);
   const roomNamesCache = useRef(new Map());
 
-  const nReq = async (path, body = null, signal) => {
+  const nReq = async (path, body = null, signal, requestToken = token) => {
     const url = "/api" + path;
     const headers = {
       "Notion-Version": "2022-06-28",
       "Content-Type": "application/json"
     };
-    if (token && token !== "env") {
-      headers["Authorization"] = "Bearer " + token;
+    if (requestToken && requestToken !== "env") {
+      headers["Authorization"] = "Bearer " + requestToken;
     }
     const res = await axios({
       method: body ? "POST" : "GET",
@@ -132,7 +132,7 @@ export default function Dashboard() {
     setError("");
     setLoading(true);
     try {
-      const db = await nReq("/databases/" + useDbId);
+      const db = await nReq("/databases/" + useDbId, null, undefined, useToken);
       setSchema(db);
       setDbTitle(db.title?.[0]?.plain_text || "SAFE HAVEN HOMESTAY");
       
@@ -165,7 +165,9 @@ export default function Dashboard() {
       const bookingSource = getBookingSourceProperty(propKeys);
       
       setMapping(m => ({ ...m, room, checkIn, checkOut, status, bookedValues: ["Confirmed"], pendingAmount, bookingSource }));
-      setPhase("setup");
+      setHasLoaded(false);
+      setCountdown(30);
+      setPhase("dashboard");
     } catch (e) {
       setError(e.message);
       if (auto) setPhase("token");
@@ -625,7 +627,7 @@ export default function Dashboard() {
             )}
           </CardContent>
           <CardFooter className="flex flex-col-reverse sm:flex-row justify-between gap-3 pt-6 border-t mt-4">
-            <Button variant="outline" className="w-full sm:w-auto h-11" onClick={() => setPhase("token")}>Back</Button>
+            <Button variant="outline" className="w-full sm:w-auto h-11" onClick={() => setPhase("dashboard")}>Back</Button>
             <Button className="w-full sm:w-auto h-11" onClick={launchDashboard}>Launch dashboard</Button>
           </CardFooter>
         </Card>
