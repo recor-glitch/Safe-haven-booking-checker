@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getBookingQueryOptions, getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames, isAirbnbSource } from "../lib/notion.mjs";
+import { buildBookingPageProperties, getBookingQueryOptions, getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames, isAirbnbSource } from "../lib/notion.mjs";
 
 test("builds an overlap query with only the mapped booking properties", () => {
   const properties = {
@@ -180,4 +180,87 @@ test("groups rooms by property without changing the existing Room 4 exclusion", 
 
   assert.deepEqual(getPropertyRooms(rooms, "lachit-nagar"), ["Room 1", "Room 3", "room 2 - Suite"]);
   assert.deepEqual(getPropertyRooms(rooms, "chandmari"), ["Cabin", "Room 10", "Room 40", "Room 5"]);
+});
+
+test("builds a booking page with form values and the requested defaults only", () => {
+  const schema = {
+    "Room ": { type: "select" },
+    "Check-in": { type: "date" },
+    "Check-out": { type: "date" },
+    "Guest Name": { type: "title" },
+    "Room Price": { type: "number" },
+    "Amount Paid": { type: "number" },
+    "Pending Amount": { type: "number" },
+    Date: { type: "date" },
+    "Confirmation #": { type: "rich_text" },
+    "Payment Status": { type: "select" },
+    Refered: { type: "select" },
+    Audit: { type: "select" },
+    Notes: { type: "rich_text" },
+    Expenses: { type: "number" },
+    "Expense TAG": { type: "multi_select" }
+  };
+
+  assert.deepEqual(
+    buildBookingPageProperties(schema, {}, {
+      room: "Room 2",
+      checkIn: "2026-12-30",
+      checkOut: "2027-01-02",
+      guestName: "Guest",
+      totalAmount: "1200",
+      amountPaid: "200",
+      pendingAmount: "1000"
+    }, "2026-12-29"),
+    {
+      "Room ": { select: { name: "Room 2" } },
+      "Check-in": { date: { start: "2026-12-30" } },
+      "Check-out": { date: { start: "2027-01-02" } },
+      "Guest Name": { title: [{ text: { content: "Guest" } }] },
+      "Room Price": { number: 1200 },
+      "Amount Paid": { number: 200 },
+      "Pending Amount": { number: 1000 },
+      Date: { date: { start: "2026-12-29" } },
+      "Confirmation #": { rich_text: [{ text: { content: "Confirmed" } }] },
+      "Payment Status": { select: { name: "Inquiry" } },
+      Refered: { select: { name: "Air b&b" } },
+      Audit: { select: { name: "Un-Audited" } }
+    }
+  );
+});
+
+test("does not write blank expense fields and rejects invalid amount values", () => {
+  const schema = {
+    Room: { type: "select" },
+    "Check-in": { type: "date" },
+    "Check-out": { type: "date" },
+    "Guest Name": { type: "title" },
+    "Room Price": { type: "number" },
+    "Date": { type: "date" },
+    "Confirmation #": { type: "rich_text" },
+    "Payment Status": { type: "select" },
+    Refered: { type: "select" },
+    Audit: { type: "select" },
+    Notes: { type: "rich_text" },
+    Expenses: { type: "number" },
+    "Expense TAG": { type: "multi_select" }
+  };
+  const booking = {
+    room: "Room 1",
+    checkIn: "2026-12-30",
+    checkOut: "2026-12-31",
+    guestName: "Guest",
+    totalAmount: "500",
+    amountPaid: "",
+    pendingAmount: ""
+  };
+
+  const properties = buildBookingPageProperties(schema, {}, booking, "2026-12-29");
+  assert.equal("Notes" in properties, false);
+  assert.equal("Expenses" in properties, false);
+  assert.equal("Expense TAG" in properties, false);
+
+  assert.throws(
+    () => buildBookingPageProperties(schema, {}, { ...booking, totalAmount: "not-an-amount" }, "2026-12-29"),
+    /Amounts must be valid numbers/
+  );
 });

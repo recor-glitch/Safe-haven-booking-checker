@@ -56,7 +56,25 @@ async function handleRequest(request, context) {
 }
 
 export const GET = handleRequest;
-export const POST = handleRequest;
-export const PATCH = handleRequest;
-export const DELETE = handleRequest;
-export const OPTIONS = handleRequest;
+
+export async function POST(request, context) {
+  const params = await context.params;
+  const path = (params.notion || []).join('/');
+  if (!/^databases\/[^/]+\/query$/.test(path)) {
+    return NextResponse.json(
+      { message: 'Only database queries are allowed through this endpoint.' },
+      { status: 405 }
+    );
+  }
+  return handleRequest(request, context);
+}
+
+function methodNotAllowed() {
+  return NextResponse.json(
+    { message: 'This endpoint only supports read-only Notion operations.' },
+    { status: 405 }
+  );
+}
+
+export const PATCH = methodNotAllowed;
+export const DELETE = methodNotAllowed;

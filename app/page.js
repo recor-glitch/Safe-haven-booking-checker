@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import { format, addDays } from "date-fns";
-import { LogOut, Home, RefreshCw, Settings, AlertCircle, Calendar as CalendarIcon, CheckCircle2, XCircle, User, ArrowRight } from "lucide-react";
+import { LogOut, Home, RefreshCw, Settings, AlertCircle, Calendar as CalendarIcon, CheckCircle2, XCircle, User, ArrowRight, Plus, X } from "lucide-react";
 import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { getBookingQueryOptions, getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames, textOf } from "@/lib/notion.mjs";
+import { getBookingCreateFields, getBookingQueryOptions, getBookingSource, getBookingSourceProperty, getPendingPaymentLabel, getPropertyRooms, getRoomNames, textOf } from "@/lib/notion.mjs";
 
 const mappingSchema = z.object({
   room: z.string().min(1, "Room name is required"),
@@ -53,6 +53,17 @@ export default function Dashboard() {
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState(null);
   const [countdown, setCountdown] = useState(30);
+  const [isBookingFormOpen, setIsBookingFormOpen] = useState(false);
+  const [isCreatingBooking, setIsCreatingBooking] = useState(false);
+  const [bookingDraft, setBookingDraft] = useState({
+    room: "",
+    checkIn: "",
+    checkOut: "",
+    guestName: "",
+    totalAmount: "",
+    amountPaid: "",
+    pendingAmount: ""
+  });
   const requestId = useRef(0);
   const activeRequest = useRef(null);
   const roomNamesCache = useRef(new Map());
@@ -234,6 +245,56 @@ export default function Dashboard() {
         activeRequest.current = null;
         setLoading(false);
       }
+    }
+  };
+
+  const createBooking = async (event) => {
+    event.preventDefault();
+    setIsCreatingBooking(true);
+    setError("");
+
+    try {
+      if (!bookingDraft.checkIn || !bookingDraft.checkOut) {
+        throw new Error("Check-in and check-out dates are required.");
+      }
+      if (bookingDraft.checkOut <= bookingDraft.checkIn) {
+        throw new Error("Check-out must be later than check-in.");
+      }
+
+      const headers = {};
+      if (token && token !== "env") headers.Authorization = `Bearer ${token}`;
+
+      const response = await axios.post("/api/bookings", {
+        dbId: config.dbId,
+        today: format(new Date(), "yyyy-MM-dd"),
+        booking: bookingDraft
+      }, { headers, validateStatus: () => true });
+
+      if (response.status >= 400) {
+        const detail = response.data?.message || `HTTP ${response.status}`;
+        if (response.status === 403 && response.data?.code) {
+          throw new Error(`Notion denied row creation. Confirm the integration has Insert content capability and is connected to this database. ${detail}`);
+        }
+        throw new Error(detail);
+      }
+
+      const createdCheckIn = bookingDraft.checkIn;
+      setIsBookingFormOpen(false);
+      setBookingDraft({
+        room: "",
+        checkIn: "",
+        checkOut: "",
+        guestName: "",
+        totalAmount: "",
+        amountPaid: "",
+        pendingAmount: ""
+      });
+      setSelectedDate(createdCheckIn);
+      if (createdCheckIn === selectedDate) await fetchData(true);
+    } catch (createError) {
+      setError(createError.message || "Could not create the booking.");
+    } finally {
+      setIsCreatingBooking(false);
     }
   };
 
@@ -579,6 +640,7 @@ export default function Dashboard() {
   const avail = [];
   const booked = [];
   const propertyRooms = hasLoaded ? getPropertyRooms(rooms, selectedProperty) : [];
+  const createFields = getBookingCreateFields(schema?.properties, mapping);
   
   for (const room of propertyRooms) {
     const bk = bookingFor(room, selectedDate);
@@ -710,6 +772,11 @@ export default function Dashboard() {
             <RefreshCw className="mr-2 h-4 w-4" />
             Refresh
           </Button>
+
+          <Button size="sm" disabled={!hasLoaded} onClick={() => { setError(""); setIsBookingFormOpen(true); }}>
+            <Plus className="mr-2 h-4 w-4" />
+            Add booking
+          </Button>
           
           <Button variant="outline" size="icon" onClick={() => { setPhase("setup"); }} title="Settings">
             <Settings className="h-4 w-4" />
@@ -832,6 +899,127 @@ export default function Dashboard() {
           </div>
         )}
       </main>
+
+      {isBookingFormOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <Card role="dialog" aria-modal="true" aria-labelledby="add-booking-title" className="max-h-[90vh] w-full max-w-xl overflow-y-auto shadow-xl">
+            <CardHeader className="flex flex-row items-start justify-between gap-4">
+              <div>
+                <CardTitle id="add-booking-title">Add booking</CardTitle>
+                <CardDescription>
+                  Create a row in the connected database. Signed-in app users can add rows even if their own Notion access is view-only.
+                </CardDescription>
+              </div>
+              <Button type="button" variant="ghost" size="icon" aria-label="Close add booking" onClick={() => setIsBookingFormOpen(false)}>
+                <X className="h-4 w-4" />
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <form className="space-y-4" onSubmit={createBooking}>
+                <div className="space-y-2">
+                  <Label htmlFor="booking-room">Room <span className="text-destructive">*</span></Label>
+                  <select
+                    id="booking-room"
+                    required
+                    value={bookingDraft.room}
+                    onChange={event => setBookingDraft(draft => ({ ...draft, room: event.target.value }))}
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    <option value="">Choose a room</option>
+                    {propertyRooms.map(room => <option key={room} value={room}>{room}</option>)}
+                  </select>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="booking-check-in">Check-in <span className="text-destructive">*</span></Label>
+                    <Input
+                      id="booking-check-in"
+                      type="date"
+                      required
+                      value={bookingDraft.checkIn}
+                      onChange={event => setBookingDraft(draft => ({ ...draft, checkIn: event.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="booking-check-out">Check-out <span className="text-destructive">*</span></Label>
+                    <Input
+                      id="booking-check-out"
+                      type="date"
+                      required
+                      value={bookingDraft.checkOut}
+                      onChange={event => setBookingDraft(draft => ({ ...draft, checkOut: event.target.value }))}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="booking-guest">{createFields.guestName || "Guest name"} <span className="text-destructive">*</span></Label>
+                  <Input
+                    id="booking-guest"
+                    required
+                    value={bookingDraft.guestName}
+                    onChange={event => setBookingDraft(draft => ({ ...draft, guestName: event.target.value }))}
+                    placeholder="Guest name"
+                  />
+                </div>
+
+                {[
+                  ["totalAmount", "totalAmount", "Room Price (total amount)"],
+                  ["amountPaid", "amountPaid", "Amount paid"],
+                  ["pendingAmount", "pendingAmount", "Pending amount"]
+                ].map(([field, draftKey, label]) => {
+                  const propertyName = createFields[field];
+                  if (!propertyName) return null;
+                  const propertyType = schema?.properties?.[propertyName]?.type;
+                  if (!["number", "rich_text"].includes(propertyType)) {
+                    return (
+                      <p key={field} className="text-xs text-muted-foreground">
+                        {label} is managed by Notion and will not be entered here.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div key={field} className="space-y-2">
+                      <Label htmlFor={`booking-${draftKey}`}>{label}</Label>
+                      <Input
+                        id={`booking-${draftKey}`}
+                        type={propertyType === "number" ? "number" : "text"}
+                        step={propertyType === "number" ? "any" : undefined}
+                        required={draftKey === "totalAmount"}
+                        value={bookingDraft[draftKey]}
+                        onChange={event => setBookingDraft(draft => ({ ...draft, [draftKey]: event.target.value }))}
+                      />
+                    </div>
+                  );
+                })}
+
+                <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">
+                  Defaults: Date today · Confirmation # Confirmed · Payment Status Inquiry · Refered Air b&amp;b · Audit Un-Audited.
+                  Notes, Expenses, and Expense TAG will be left empty.
+                </p>
+
+                {error && (
+                  <Alert variant="destructive">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertTitle>Could not add booking</AlertTitle>
+                    <AlertDescription>{error}</AlertDescription>
+                  </Alert>
+                )}
+
+                <div className="flex justify-end gap-3 pt-2">
+                  <Button type="button" variant="outline" onClick={() => setIsBookingFormOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={isCreatingBooking}>
+                    {isCreatingBooking ? <><RefreshCw className="mr-2 h-4 w-4 animate-spin" /> Adding...</> : "Add booking"}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }
