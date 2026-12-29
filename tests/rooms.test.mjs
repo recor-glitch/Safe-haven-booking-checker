@@ -194,7 +194,7 @@ test("builds a booking page with form values and the requested defaults only", (
     Date: { type: "date" },
     "Confirmation #": { type: "rich_text" },
     "Payment Status": { type: "select" },
-    Refered: { type: "select" },
+    Refered: { type: "select", select: { options: [{ name: "Rick" }, { name: "Shantanu" }] } },
     Audit: { type: "select" },
     Notes: { type: "rich_text" },
     Expenses: { type: "number" },
@@ -207,6 +207,7 @@ test("builds a booking page with form values and the requested defaults only", (
       checkIn: "2026-12-30",
       checkOut: "2027-01-02",
       guestName: "Guest",
+      referedBy: "Rick",
       totalAmount: "1200",
       amountPaid: "200",
       pendingAmount: "1000"
@@ -222,9 +223,23 @@ test("builds a booking page with form values and the requested defaults only", (
       Date: { date: { start: "2026-12-29" } },
       "Confirmation #": { rich_text: [{ text: { content: "Confirmed" } }] },
       "Payment Status": { select: { name: "Inquiry" } },
-      Refered: { select: { name: "Air b&b" } },
+      Refered: { select: { name: "Rick" } },
       Audit: { select: { name: "Un-Audited" } }
     }
+  );
+
+  assert.throws(
+    () => buildBookingPageProperties(schema, {}, {
+      room: "Room 2",
+      checkIn: "2026-12-30",
+      checkOut: "2027-01-02",
+      guestName: "Guest",
+      referedBy: "Someone else",
+      totalAmount: "1200",
+      amountPaid: "200",
+      pendingAmount: "1000"
+    }, "2026-12-29"),
+    /Choose an available option for "Refered"/
   );
 });
 
@@ -249,6 +264,7 @@ test("does not write blank expense fields and rejects invalid amount values", ()
     checkIn: "2026-12-30",
     checkOut: "2026-12-31",
     guestName: "Guest",
+    referedBy: "Shantanu",
     totalAmount: "500",
     amountPaid: "",
     pendingAmount: ""

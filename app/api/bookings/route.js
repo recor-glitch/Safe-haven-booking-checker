@@ -11,6 +11,7 @@ const bookingRequestSchema = z.object({
     checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'A valid check-in date is required.'),
     checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'A valid check-out date is required.'),
     guestName: z.string().trim().min(1, 'Guest name is required.'),
+    referedBy: z.string().trim().min(1, 'Refered by is required.'),
     totalAmount: z.string(),
     amountPaid: z.string(),
     pendingAmount: z.string(),

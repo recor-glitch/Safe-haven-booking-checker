@@ -60,6 +60,7 @@ export default function Dashboard() {
     checkIn: "",
     checkOut: "",
     guestName: "",
+    referedBy: "",
     totalAmount: "",
     amountPaid: "",
     pendingAmount: ""
@@ -285,6 +286,7 @@ export default function Dashboard() {
         checkIn: "",
         checkOut: "",
         guestName: "",
+        referedBy: "",
         totalAmount: "",
         amountPaid: "",
         pendingAmount: ""
@@ -641,6 +643,8 @@ export default function Dashboard() {
   const booked = [];
   const propertyRooms = hasLoaded ? getPropertyRooms(rooms, selectedProperty) : [];
   const createFields = getBookingCreateFields(schema?.properties, mapping);
+  const referedSchema = schema?.properties?.[createFields.bookingSource];
+  const referedOptions = referedSchema?.[referedSchema.type]?.options?.map(option => option.name) || [];
   
   for (const room of propertyRooms) {
     const bk = bookingFor(room, selectedDate);
@@ -964,6 +968,30 @@ export default function Dashboard() {
                   />
                 </div>
 
+                <div className="space-y-2">
+                  <Label htmlFor="booking-refered-by">Refered by <span className="text-destructive">*</span></Label>
+                  {referedOptions.length > 0 ? (
+                    <select
+                      id="booking-refered-by"
+                      required
+                      value={bookingDraft.referedBy}
+                      onChange={event => setBookingDraft(draft => ({ ...draft, referedBy: event.target.value }))}
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    >
+                      <option value="">Choose who added this row</option>
+                      {referedOptions.map(option => <option key={option} value={option}>{option}</option>)}
+                    </select>
+                  ) : (
+                    <Input
+                      id="booking-refered-by"
+                      required
+                      value={bookingDraft.referedBy}
+                      onChange={event => setBookingDraft(draft => ({ ...draft, referedBy: event.target.value }))}
+                      placeholder="Name of the person adding this row"
+                    />
+                  )}
+                </div>
+
                 {[
                   ["totalAmount", "totalAmount", "Room Price (total amount)"],
                   ["amountPaid", "amountPaid", "Amount paid"],
@@ -995,7 +1023,7 @@ export default function Dashboard() {
                 })}
 
                 <p className="rounded-md bg-muted p-3 text-xs text-muted-foreground">
-                  Defaults: Date today · Confirmation # Confirmed · Payment Status Inquiry · Refered Air b&amp;b · Audit Un-Audited.
+                  Defaults: Date today · Confirmation # Confirmed · Payment Status Inquiry · Audit Un-Audited.
                   Notes, Expenses, and Expense TAG will be left empty.
                 </p>
 
